@@ -9,6 +9,7 @@ pub enum Command<'a> {
     Ping,
     Create(&'a str),
     Push(&'a str, &'a [u8]),
+    Pop(&'a str),
     InvalidArguments,
     Unknown,
     Exit,
@@ -27,6 +28,11 @@ impl<'a> Command<'a> {
             Self::Push(queue, message) => match broker.push(queue, message) {
                 Ok(()) => Response::Ok,
                 Err(err) => err.into()
+            },
+            Self::Pop(queue) => match broker.pop(queue) {
+                Ok(Some(message)) => Response::Message(message),
+                Ok(None) => Response::Empty,
+                Err(err) => err.into(),
             },
             Self::Exit => Response::Exit,
         }
@@ -67,6 +73,12 @@ impl<'a> From<&'a str> for Command<'a> {
                     _ => Self::InvalidArguments
                 }
 
+            },
+            Some(cmd) if cmd.eq_ignore_ascii_case("POP") => {
+                match (parts.next(), parts.next()) {
+                    (Some(name), None) => Self::Pop(name),
+                    _ => Self::InvalidArguments,
+                }
             }
 
             _ => return Self::Unknown,
@@ -89,25 +101,32 @@ pub enum Response {
     QueueAlreadyExist,
     QueueNotFound,
     Exit,
+    Message(Vec<u8>),
+    Empty,
 }
 
 impl Response {
-    pub fn as_str(&self) -> &'static str {
+    fn write_to<W: Write>(
+        &self,
+        writer: &mut W,
+    ) -> std::io::Result<()> {
         match self {
-            Self::Ok => "OK\n",
-            Self::Pong => "PONG\n",
-            Self::UnknownCommand => "ERR UNKNOWN_COMMAND\n",
-            Self::InvalidArguments => "ERR INVALID_ARGUMENTS\n",
-            Self::QueueAlreadyExist => "ERR QUEUE_ALREADY_EXIST\n",
-            Self::QueueNotFound => "ERR QUEUE_NOT_FOUND\n",
-            Self::Exit => "BYE\n"
-        }
-    }
-}
+            Self::Pong => writer.write_all(b"PONG\n")?,
+            Self::Ok => writer.write_all(b"OK\n")?,
+            Self::UnknownCommand => writer.write_all(b"ERR UNKNOWN_COMMAND\n")?,
+            Self::InvalidArguments => writer.write_all(b"ERR INVALID_ARGUMENTS\n")?,
+            Self::QueueAlreadyExist => writer.write_all(b"ERR QUEUE_ALREADY_EXIST\n")?,
+            Self::QueueNotFound => writer.write_all(b"ERR QUEUE_NOT_FOUND\n")?,
+            Self::Exit => writer.write_all(b"BYE\n")?,
+            Self::Empty => writer.write_all(b"EMPTY\n")?,
+            Self::Message(payload) => {
+                writer.write_all(b"MSG ")?;
+                writer.write_all(payload)?;
+                writer.write_all(b"\n")?;
+            }
+        };
 
-impl std::fmt::Display for Response {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
+        Ok(())
     }
 }
 
@@ -154,6 +173,12 @@ impl Broker {
 
         Ok(())
     }
+
+    pub fn pop(&mut self, queue: &str) -> Result<Option<Vec<u8>>, BrokerError> {
+        let queue = self.queues.get_mut(queue).ok_or(BrokerError::QueueNotFound)?;
+        
+        Ok(queue.pop_front())
+    }
 }
 
 impl Default for Broker {
@@ -183,7 +208,7 @@ fn main() -> std::io::Result<()> {
 
                     while let Some(pos) = pending.iter().position(|&byte| byte == b'\n') {
                         let response = handle_command(&mut broker, &pending[..=pos]);
-                        stream.write_all(response.as_str().as_bytes())?;
+                        response.write_to(&mut stream)?;
                         if matches!(response, Response::Exit) {
                             break 'connection;
                         }
@@ -369,5 +394,62 @@ mod tests {
         assert_eq!(Command::from("PUSH orders   "), Command::InvalidArguments);
         assert_eq!(Command::from("PUSH orders   \r\n"), Command::InvalidArguments);
         assert_eq!(Command::from("PUSH orders\t"), Command::InvalidArguments);
+    }
+
+    #[test]
+    fn test_pop_message() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        broker.push("orders", b"order-001").unwrap();
+
+        assert_eq!(broker.pop("orders"), Ok(Some(b"order-001".to_vec())));
+        let queue = broker.queues.get("orders").unwrap();
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn test_pop_empty_queue() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        assert_eq!(broker.pop("orders"), Ok(None));
+    }
+
+    #[test]
+    fn test_pop_queue_not_found() {
+        let mut broker = Broker::new();
+
+        assert_eq!(broker.pop("orders"), Err(BrokerError::QueueNotFound));
+    }
+
+    #[test]
+    fn test_pop_fifo() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        broker.push("orders", b"order-001").unwrap();
+        broker.push("orders", b"order-002").unwrap();
+        broker.push("orders", b"order-003").unwrap();
+
+        assert_eq!(broker.pop("orders"), Ok(Some(b"order-001".to_vec())));
+        assert_eq!(broker.pop("orders"), Ok(Some(b"order-002".to_vec())));
+        assert_eq!(broker.pop("orders"), Ok(Some(b"order-003".to_vec())));
+        assert_eq!(broker.pop("orders"), Ok(None));
+    }
+    
+    #[test]
+    fn test_pop_queue_isolation() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+        broker.create_queue("payments").unwrap();
+
+        broker.push("orders", b"order-001").unwrap();
+        broker.push("payments", b"payments-001").unwrap();
+
+        assert_eq!(broker.pop("orders"), Ok(Some(b"order-001".to_vec())));
+        assert_eq!(broker.pop("orders"), Ok(None));
+        assert_eq!(broker.pop("payments"), Ok(Some(b"payments-001".to_vec())));
+        assert_eq!(broker.pop("payments"), Ok(None));
     }
 }
