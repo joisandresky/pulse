@@ -8,6 +8,7 @@ use std::{
 pub enum Command<'a> {
     Ping,
     Create(&'a str),
+    Push(&'a str, &'a [u8]),
     InvalidArguments,
     Unknown,
     Exit,
@@ -23,6 +24,10 @@ impl<'a> Command<'a> {
                 Ok(()) => Response::Ok,
                 Err(err) => err.into()
             },
+            Self::Push(queue, message) => match broker.push(queue, message) {
+                Ok(()) => Response::Ok,
+                Err(err) => err.into()
+            },
             Self::Exit => Response::Exit,
         }
     }
@@ -30,6 +35,10 @@ impl<'a> Command<'a> {
 
 impl<'a> From<&'a str> for Command<'a> {
     fn from(value: &'a str) -> Self {
+        let value = value
+            .strip_suffix("\r\n")
+            .or_else(|| value.strip_suffix('\n'))
+            .unwrap_or(value);
         let mut parts = value.split_whitespace();
 
         let command = match parts.next() {
@@ -41,6 +50,24 @@ impl<'a> From<&'a str> for Command<'a> {
                     _ => Self::InvalidArguments,
                 }
             },
+            Some(cmd) if cmd.eq_ignore_ascii_case("PUSH") => {
+                let remaining = &value.trim_start()[cmd.len()..];
+                let mut args = remaining.trim_start().splitn(2, char::is_whitespace);
+
+                return match (args.next(), args.next()) {
+                    (Some(queue), Some(message)) => {
+                        let message = message.trim_start();
+
+                        if message.is_empty() {
+                            Self::InvalidArguments
+                        } else {
+                            Self::Push(queue, message.as_bytes())
+                        }
+                    },
+                    _ => Self::InvalidArguments
+                }
+
+            }
 
             _ => return Self::Unknown,
         };
@@ -58,8 +85,9 @@ pub enum Response {
     Pong,
     UnknownCommand,
     Ok,
-    QueueAlreadyExist,
     InvalidArguments,
+    QueueAlreadyExist,
+    QueueNotFound,
     Exit,
 }
 
@@ -67,10 +95,11 @@ impl Response {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Ok => "OK\n",
-            Self::QueueAlreadyExist => "ERR QUEUE_ALREADY_EXIST\n",
             Self::Pong => "PONG\n",
             Self::UnknownCommand => "ERR UNKNOWN_COMMAND\n",
             Self::InvalidArguments => "ERR INVALID_ARGUMENTS\n",
+            Self::QueueAlreadyExist => "ERR QUEUE_ALREADY_EXIST\n",
+            Self::QueueNotFound => "ERR QUEUE_NOT_FOUND\n",
             Self::Exit => "BYE\n"
         }
     }
@@ -85,7 +114,8 @@ impl std::fmt::Display for Response {
 impl From<BrokerError> for Response {
     fn from(value: BrokerError) -> Self {
         match value {
-            BrokerError::QueueAlreadyExist => Self::QueueAlreadyExist
+            BrokerError::QueueAlreadyExist => Self::QueueAlreadyExist,
+            BrokerError::QueueNotFound => Self::QueueNotFound,
         }
     }
 }
@@ -93,6 +123,7 @@ impl From<BrokerError> for Response {
 #[derive(Debug, PartialEq, Eq)]
 pub enum BrokerError {
     QueueAlreadyExist,
+    QueueNotFound,
 }
 
 pub struct Broker {
@@ -114,6 +145,14 @@ impl Broker {
                 Ok(())
             }
         }
+    }
+
+    pub fn push(&mut self, queue: &str, message: &[u8]) -> Result<(), BrokerError> {
+        let queue = self.queues.get_mut(queue).ok_or(BrokerError::QueueNotFound)?;
+
+        queue.push_back(message.to_vec());
+
+        Ok(())
     }
 }
 
@@ -237,5 +276,98 @@ mod tests {
     fn test_parser_unknown() {
         assert_eq!(Command::from("HELLO"), Command::Unknown);
         assert_eq!(Command::from(""), Command::Unknown);
+    }
+
+    #[test]
+    fn test_push_message() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        broker.push("orders", b"order-001").unwrap();
+
+        let queue = broker.queues.get("orders").unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.front().unwrap(), b"order-001");
+    }
+
+    #[test]
+    fn test_push_queue_not_found() {
+        let mut broker = Broker::new();
+        assert_eq!(broker.push("orders", b"order-001"), Err(BrokerError::QueueNotFound));
+        assert!(broker.queues.is_empty());
+    }
+
+    #[test]
+    fn test_push_multiple_messages() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        broker.push("orders", b"order-001").unwrap();
+        broker.push("orders", b"order-002").unwrap();
+        broker.push("orders", b"order-003").unwrap();
+
+        let queue = broker.queues.get("orders").unwrap();
+
+        assert_eq!(queue.len(), 3);
+        assert_eq!(queue[0], b"order-001");
+        assert_eq!(queue[1], b"order-002");
+        assert_eq!(queue[2], b"order-003");
+    }
+
+    #[test]
+    fn test_push_queue_isolation() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+        broker.create_queue("payments").unwrap();
+
+        broker.push("orders", b"order-001").unwrap();
+        
+        let order_queue = broker.queues.get("orders").unwrap();
+        let payment_queue = broker.queues.get("payments").unwrap();
+
+        assert_eq!(order_queue.len(), 1);
+        assert!(payment_queue.is_empty());
+    }
+
+    #[test]
+    fn test_push_message_ownership() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        {
+            let message = String::from("order-001");
+
+            broker.push("orders", message.as_bytes()).unwrap();
+        }
+
+        let queue = broker.queues.get("orders").unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0], b"order-001");
+    }
+
+    #[test]
+    fn test_parser_push() {
+        assert_eq!(Command::from("PUSH orders hello world"), Command::Push("orders", b"hello world"));
+        assert_eq!(Command::from("push orders hello world"), Command::Push("orders", b"hello world"));
+    }
+
+    #[test]
+    fn test_parser_push_whitespace() {
+        assert_eq!(Command::from("PUSH  orders  hello"), Command::Push("orders", b"hello"));
+        assert_eq!(Command::from("PUSH orders hello  world"), Command::Push("orders", b"hello  world"));
+        assert_eq!(Command::from("PUSH orders hello   "), Command::Push("orders", b"hello   "));
+        assert_eq!(Command::from("PUSH orders hello\r\n"), Command::Push("orders", b"hello"));
+        assert_eq!(Command::from("PUSH orders hello\n"), Command::Push("orders", b"hello"));
+        assert_eq!(Command::from("PUSH\torders\thello"), Command::Push("orders", b"hello"));
+    }
+
+    #[test]
+    fn test_parser_push_invalid_arguments() {
+        assert_eq!(Command::from("PUSH"), Command::InvalidArguments);
+        assert_eq!(Command::from("PUSH orders"), Command::InvalidArguments);
+        assert_eq!(Command::from("PUSH orders\n"), Command::InvalidArguments);
+        assert_eq!(Command::from("PUSH orders   "), Command::InvalidArguments);
+        assert_eq!(Command::from("PUSH orders   \r\n"), Command::InvalidArguments);
+        assert_eq!(Command::from("PUSH orders\t"), Command::InvalidArguments);
     }
 }
