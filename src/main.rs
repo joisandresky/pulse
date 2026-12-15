@@ -555,7 +555,6 @@ mod tests {
         let result = Response::Pong.write_to(&mut writer);
 
         // Assert that result contains an error.
-        assert!(result.is_err());
         // Assert that the error kind is BrokenPipe.
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
     }
@@ -582,5 +581,18 @@ mod tests {
         Response::Message(b"hello world".to_vec()).write_to(&mut writer).unwrap();
 
         assert_eq!(writer.buffer, b"MSG hello world\n");
+    }
+
+    #[test]
+    fn test_response_zero_byte_write() {
+        let mut writer = PartialWriter {
+            buffer: Vec::new(),
+            max_bytes_per_write: 0,
+        };
+
+        let result = Response::Pong.write_to(&mut writer);
+
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::WriteZero);
+        assert!(writer.buffer.is_empty());
     }
 }
