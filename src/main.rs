@@ -721,4 +721,51 @@ mod tests {
         assert_eq!(broker.len("orders"), Ok(1));
         assert_eq!(broker.len("payments"), Ok(0));
     }
+
+    #[test]
+    fn test_parser_len() {
+        assert_eq!(Command::from("LEN orders"), Command::Len("orders"));
+        assert_eq!(Command::from("len orders"), Command::Len("orders"));
+        assert_eq!(Command::from("lEn orders"), Command::Len("orders"));
+        assert_eq!(Command::from("LEN\torders"), Command::Len("orders"));
+        assert_eq!(
+            Command::from("LEN Orders"),
+            Command::Len("Orders")
+        );
+
+        assert_eq!(
+            Command::from("LEN orders\r\n"),
+            Command::Len("orders")
+        );
+        assert_eq!(Command::from("LEN"), Command::InvalidArguments);
+        assert_eq!(Command::from("LEN orders payments"), Command::InvalidArguments);
+    }
+
+    #[test]
+    fn test_response_length_zero() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Length(0).write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"0\n");
+    }
+
+    #[test]
+    fn test_response_length() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Length(123).write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"123\n");
+    }
+
+    #[test]
+    fn test_response_length_max() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Length(usize::MAX).write_to(&mut buffer).unwrap();
+
+        let expected = format!("{}\n", usize::MAX);
+        assert_eq!(buffer, expected.as_bytes());
+    }
 }
