@@ -187,7 +187,6 @@ impl Default for Broker {
     }
 }
 
-#[allow(dead_code)]
 struct FailingWriter;
 
 impl Write for FailingWriter {
@@ -632,7 +631,20 @@ mod tests {
 
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
         assert_eq!(writer.buffer, b"MSG h");
+    }
 
-        // Your implementation
+    #[test]
+    fn test_parser_pop() {
+        assert_eq!(Command::from("POP orders"), Command::Pop("orders"));
+        assert_eq!(Command::from("pop orders"), Command::Pop("orders"));
+        assert_eq!(Command::from("PoP orders"), Command::Pop("orders"));
+        assert_eq!(Command::from("POP\torders"), Command::Pop("orders"));
+        assert_eq!(Command::from("POP orders\r\n"), Command::Pop("orders"));
+        assert_eq!(
+            Command::from("PoP Orders"),
+            Command::Pop("Orders")
+        );
+        assert_eq!(Command::from("POP"), Command::InvalidArguments);
+        assert_eq!(Command::from("POP orders payment"), Command::InvalidArguments);
     }
 }
