@@ -187,6 +187,38 @@ impl Default for Broker {
     }
 }
 
+#[allow(dead_code)]
+struct FailingWriter;
+
+impl Write for FailingWriter {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        let error = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "simulated write failure");
+        Err(error)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct PartialWriter {
+    buffer: Vec<u8>,
+    max_bytes_per_write: usize,
+}
+
+impl Write for PartialWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(self.max_bytes_per_write);
+        self.buffer.extend_from_slice(&buf[..n]);
+
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
 
@@ -514,5 +546,41 @@ mod tests {
         Response::Exit.write_to(&mut buffer).unwrap();
 
         assert_eq!(buffer, b"BYE\n");
+    }
+
+    #[test]
+    fn test_response_write_failure() {
+        let mut writer = FailingWriter;
+
+        let result = Response::Pong.write_to(&mut writer);
+
+        // Assert that result contains an error.
+        assert!(result.is_err());
+        // Assert that the error kind is BrokenPipe.
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn test_response_partial_write() {
+        let mut writer = PartialWriter {
+            buffer: Vec::new(),
+            max_bytes_per_write: 2,
+        };
+
+        Response::Pong.write_to(&mut writer).unwrap();
+
+        assert_eq!(writer.buffer, b"PONG\n");
+    }
+
+    #[test]
+    fn test_response_partial_write_message() {
+        let mut writer = PartialWriter {
+            buffer: Vec::new(),
+            max_bytes_per_write: 2,
+        };
+
+        Response::Message(b"hello world".to_vec()).write_to(&mut writer).unwrap();
+
+        assert_eq!(writer.buffer, b"MSG hello world\n");
     }
 }
