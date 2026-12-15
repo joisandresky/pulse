@@ -217,3 +217,61 @@ fn test_len_queue_isolation() {
     assert_eq!(broker.len("orders"), Ok(1));
     assert_eq!(broker.len("payments"), Ok(0));
 }
+
+#[test]
+fn test_queues_empty() {
+    let broker = Broker::new();
+
+    assert_eq!(broker.queues().next(), None);
+}
+
+#[test]
+fn test_queues_single() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+
+    let mut queues = broker.queues();
+    assert_eq!(queues.next(), Some("orders"));
+    assert_eq!(queues.next(), None);
+}
+
+#[test]
+fn test_queues_multiple() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+    broker.create_queue("payments").unwrap();
+
+    let mut queues: Vec<&str> = broker.queues().collect();
+
+    queues.sort_unstable();
+
+    assert_eq!(queues, vec!["orders", "payments"]);
+}
+
+#[test]
+fn test_queues_after_push_and_pop() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+    broker.create_queue("payments").unwrap();
+
+    let mut queues: Vec<&str> = broker.queues().collect();
+    queues.sort_unstable();
+
+    assert_eq!(queues, vec!["orders", "payments"]);
+
+    broker.push("orders", b"hello").unwrap();
+    broker.push("payments", b"world").unwrap();
+
+    let mut queues: Vec<&str> = broker.queues().collect();
+    queues.sort_unstable();
+
+    assert_eq!(queues, vec!["orders", "payments"]);
+
+    broker.pop("orders").unwrap();
+    broker.pop("payments").unwrap();
+
+    let mut queues: Vec<&str> = broker.queues().collect();
+    queues.sort_unstable();
+
+    assert_eq!(queues, vec!["orders", "payments"])
+}

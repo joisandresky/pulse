@@ -52,6 +52,10 @@ impl Broker {
 
         Ok(queue.len())
     }
+
+    pub fn queues(&self) -> impl Iterator<Item = &str> + '_ {
+        self.queues.keys().map(String::as_str)
+    }
 }
 
 impl Default for Broker {

@@ -56,7 +56,7 @@ fn handle_connection(mut stream: TcpStream, broker: &mut Broker) -> std::io::Res
     Ok(())
 }
 
-fn handle_command(broker: &mut Broker, cmd: &[u8]) -> Response {
+fn handle_command<'b>(broker: &'b mut Broker, cmd: &[u8]) -> Response<'b> {
     let cmd = Command::from(str::from_utf8(cmd).unwrap_or("unknown"));
 
     cmd.execute(broker)

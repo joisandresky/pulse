@@ -8,13 +8,14 @@ pub enum Command<'a> {
     Push(&'a str, &'a [u8]),
     Pop(&'a str),
     Len(&'a str),
+    Queues,
     InvalidArguments,
     Unknown,
     Exit,
 }
 
 impl<'a> Command<'a> {
-    pub fn execute(&self, broker: &mut Broker) -> Response {
+    pub fn execute<'b>(&self, broker: &'b mut Broker) -> Response<'b> {
         match self {
             Self::Ping => Response::Pong,
             Self::Unknown => Response::UnknownCommand,
@@ -37,6 +38,7 @@ impl<'a> Command<'a> {
                 Err(err) => err.into(),
             },
             Self::Exit => Response::Exit,
+            Self::Queues => Response::Queues(broker.queues().collect()),
         }
     }
 }
@@ -81,6 +83,7 @@ impl<'a> From<&'a str> for Command<'a> {
                 (Some(name), None) => Self::Len(name),
                 _ => Self::InvalidArguments,
             },
+            Some(cmd) if cmd.eq_ignore_ascii_case("QUEUES") => Self::Queues,
 
             _ => return Self::Unknown,
         };

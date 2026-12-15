@@ -3,7 +3,7 @@ use std::io::Write;
 use crate::broker::BrokerError;
 
 #[derive(Debug)]
-pub enum Response {
+pub enum Response<'a> {
     Pong,
     UnknownCommand,
     Ok,
@@ -14,9 +14,10 @@ pub enum Response {
     Message(Vec<u8>),
     Empty,
     Length(usize),
+    Queues(Vec<&'a str>),
 }
 
-impl Response {
+impl<'a> Response<'a> {
     pub fn write_to<W: Write>(&self, writer: &mut W) -> std::io::Result<()> {
         match self {
             Self::Pong => writer.write_all(b"PONG\n")?,
@@ -33,13 +34,26 @@ impl Response {
                 writer.write_all(b"\n")?;
             }
             Self::Length(len) => writeln!(writer, "{}", len)?,
+            Self::Queues(queues) => {
+                if queues.is_empty() {
+                    writer.write_all(b"EMPTY\n")?;
+                } else {
+                    for (i, queue) in queues.iter().enumerate() {
+                        if i > 0 {
+                            writer.write_all(b" ")?;
+                        }
+                        writer.write_all(queue.as_bytes())?;
+                    }
+                    writer.write_all(b"\n")?;
+                }
+            }
         };
 
         Ok(())
     }
 }
 
-impl From<BrokerError> for Response {
+impl<'a> From<BrokerError> for Response<'a> {
     fn from(value: BrokerError) -> Self {
         match value {
             BrokerError::QueueAlreadyExist => Self::QueueAlreadyExist,
