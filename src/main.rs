@@ -1,3 +1,5 @@
+#![allow(unused)]
+
 use std::{
     collections::{HashMap, VecDeque, hash_map::Entry},
     io::{Read, Write},
@@ -10,6 +12,7 @@ pub enum Command<'a> {
     Create(&'a str),
     Push(&'a str, &'a [u8]),
     Pop(&'a str),
+    Len(&'a str),
     InvalidArguments,
     Unknown,
     Exit,
@@ -34,6 +37,10 @@ impl<'a> Command<'a> {
                 Ok(None) => Response::Empty,
                 Err(err) => err.into(),
             },
+            Self::Len(queue) => match broker.len(queue) {
+                Ok(len) => Response::Length(len),
+                Err(err) => err.into()
+            }
             Self::Exit => Response::Exit,
         }
     }
@@ -80,6 +87,12 @@ impl<'a> From<&'a str> for Command<'a> {
                     _ => Self::InvalidArguments,
                 }
             }
+            Some(cmd) if cmd.eq_ignore_ascii_case("LEN") => {
+                match (parts.next(), parts.next()) {
+                    (Some(name), None) => Self::Len(name),
+                    _ => Self::InvalidArguments,
+                }
+            }
 
             _ => return Self::Unknown,
         };
@@ -103,6 +116,7 @@ pub enum Response {
     Exit,
     Message(Vec<u8>),
     Empty,
+    Length(usize),
 }
 
 impl Response {
@@ -123,7 +137,8 @@ impl Response {
                 writer.write_all(b"MSG ")?;
                 writer.write_all(payload)?;
                 writer.write_all(b"\n")?;
-            }
+            },
+            Self::Length(len) => writeln!(writer, "{}", len)?
         };
 
         Ok(())
@@ -178,6 +193,12 @@ impl Broker {
         let queue = self.queues.get_mut(queue).ok_or(BrokerError::QueueNotFound)?;
         
         Ok(queue.pop_front())
+    }
+    
+    pub fn len(&self, queue: &str) -> Result<usize, BrokerError> {
+        let queue = self.queues.get(queue).ok_or(BrokerError::QueueNotFound)?;
+
+        Ok(queue.len())
     }
 }
 
@@ -646,5 +667,60 @@ mod tests {
         );
         assert_eq!(Command::from("POP"), Command::InvalidArguments);
         assert_eq!(Command::from("POP orders payment"), Command::InvalidArguments);
+    }
+
+    #[test]
+    fn test_len_empty_queue() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        assert_eq!(broker.len("orders"), Ok(0));
+    }
+
+    #[test]
+    fn test_len_queue_not_found() {
+        let mut broker = Broker::new();
+
+        assert_eq!(broker.len("orders"), Err(BrokerError::QueueNotFound));
+    }
+
+    #[test]
+    fn test_len_after_push() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        broker.push("orders", b"hello").unwrap();
+        broker.push("orders", b"world").unwrap();
+        broker.push("orders", b"rust").unwrap();
+
+        assert_eq!(broker.len("orders"), Ok(3));
+    }
+
+    #[test]
+    fn test_len_after_pop() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+
+        broker.push("orders", b"hello").unwrap();
+        broker.push("orders", b"world").unwrap();
+
+        broker.pop("orders").unwrap();
+
+        assert_eq!(broker.len("orders"), Ok(1));
+    }
+
+    #[test]
+    fn test_len_queue_isolation() {
+        let mut broker = Broker::new();
+        broker.create_queue("orders").unwrap();
+        broker.create_queue("payments").unwrap();
+
+        broker.push("orders", b"hello").unwrap();
+        broker.push("orders", b"world").unwrap();
+
+        broker.pop("orders").unwrap();
+
+        assert_eq!(broker.len("orders"), Ok(1));
+        assert_eq!(broker.len("payments"), Ok(0));
     }
 }
