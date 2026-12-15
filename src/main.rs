@@ -219,6 +219,30 @@ impl Write for PartialWriter {
     }
 }
 
+struct FailAfterWriter {
+    buffer: Vec<u8>,
+    max_bytes_per_write: usize,
+    fail_after: usize,
+}
+
+impl Write for FailAfterWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.buffer.len() >= self.fail_after {
+            return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "simulated write failure"));
+        }
+
+        let remaining = self.fail_after - self.buffer.len();
+        let n = buf.len().min(self.max_bytes_per_write).min(remaining);
+        self.buffer.extend_from_slice(&buf[..n]);
+
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
 
@@ -594,5 +618,21 @@ mod tests {
 
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::WriteZero);
         assert!(writer.buffer.is_empty());
+    }
+
+    #[test]
+    fn test_response_fail_after_partial_write() {
+        let mut writer = FailAfterWriter {
+            buffer: Vec::new(),
+            max_bytes_per_write: 2,
+            fail_after: 5,
+        };
+
+        let result = Response::Message(b"hello world".to_vec()).write_to(&mut writer);
+
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
+        assert_eq!(writer.buffer, b"MSG h");
+
+        // Your implementation
     }
 }
