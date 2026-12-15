@@ -452,4 +452,67 @@ mod tests {
         assert_eq!(broker.pop("payments"), Ok(Some(b"payments-001".to_vec())));
         assert_eq!(broker.pop("payments"), Ok(None));
     }
+
+    #[test]
+    fn test_response_pong() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Pong.write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"PONG\n");
+    }
+
+    #[test]
+    fn test_response_ok() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Ok.write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"OK\n");
+    }
+
+    #[test]
+    fn test_response_empty() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Empty.write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"EMPTY\n");
+    }
+
+    #[test]
+    fn test_response_message() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Message(b"hello".to_vec()).write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"MSG hello\n");
+    }
+
+    #[test]
+    fn test_response_message_whitespace() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Message(b"hello   ".to_vec()).write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"MSG hello   \n");
+    }
+
+    #[test]
+    fn test_response_queue_not_found() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::QueueNotFound.write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"ERR QUEUE_NOT_FOUND\n");
+    }
+
+    #[test]
+    fn test_response_exit() {
+        let mut buffer = Vec::<u8>::new();
+
+        Response::Exit.write_to(&mut buffer).unwrap();
+
+        assert_eq!(buffer, b"BYE\n");
+    }
 }
