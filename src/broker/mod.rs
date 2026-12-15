@@ -7,7 +7,7 @@ pub enum BrokerError {
 }
 
 pub struct Broker {
-    pub queues: HashMap<String, VecDeque<Vec<u8>>>,
+    queues: HashMap<String, VecDeque<Vec<u8>>>,
 }
 
 impl Broker {

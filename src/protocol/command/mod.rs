@@ -1,4 +1,5 @@
-use crate::{Broker, protocol::response::Response};
+use super::response::Response;
+use crate::Broker;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command<'a> {
