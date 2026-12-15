@@ -1,5 +1,3 @@
-#![allow(unused)]
-
 use std::{
     collections::{HashMap, VecDeque, hash_map::Entry},
     io::{Read, Write},
@@ -208,61 +206,6 @@ impl Default for Broker {
     }
 }
 
-struct FailingWriter;
-
-impl Write for FailingWriter {
-    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-        let error = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "simulated write failure");
-        Err(error)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-struct PartialWriter {
-    buffer: Vec<u8>,
-    max_bytes_per_write: usize,
-}
-
-impl Write for PartialWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let n = buf.len().min(self.max_bytes_per_write);
-        self.buffer.extend_from_slice(&buf[..n]);
-
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-struct FailAfterWriter {
-    buffer: Vec<u8>,
-    max_bytes_per_write: usize,
-    fail_after: usize,
-}
-
-impl Write for FailAfterWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.buffer.len() >= self.fail_after {
-            return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "simulated write failure"));
-        }
-
-        let remaining = self.fail_after - self.buffer.len();
-        let n = buf.len().min(self.max_bytes_per_write).min(remaining);
-        self.buffer.extend_from_slice(&buf[..n]);
-
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
 
@@ -311,6 +254,61 @@ fn handle_command(broker: &mut Broker, cmd: &[u8]) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            let error = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "simulated write failure");
+            Err(error)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct PartialWriter {
+        buffer: Vec<u8>,
+        max_bytes_per_write: usize,
+    }
+
+    impl Write for PartialWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let n = buf.len().min(self.max_bytes_per_write);
+            self.buffer.extend_from_slice(&buf[..n]);
+
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    struct FailAfterWriter {
+        buffer: Vec<u8>,
+        max_bytes_per_write: usize,
+        fail_after: usize,
+    }
+
+    impl Write for FailAfterWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.buffer.len() >= self.fail_after {
+                return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "simulated write failure"));
+            }
+
+            let remaining = self.fail_after - self.buffer.len();
+            let n = buf.len().min(self.max_bytes_per_write).min(remaining);
+            self.buffer.extend_from_slice(&buf[..n]);
+
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 
     #[test]
     fn test_create_queue() {
@@ -679,7 +677,7 @@ mod tests {
 
     #[test]
     fn test_len_queue_not_found() {
-        let mut broker = Broker::new();
+        let broker = Broker::new();
 
         assert_eq!(broker.len("orders"), Err(BrokerError::QueueNotFound));
     }
