@@ -1,0 +1,64 @@
+use std::collections::{HashMap, VecDeque, hash_map::Entry};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BrokerError {
+    QueueAlreadyExist,
+    QueueNotFound,
+}
+
+pub struct Broker {
+    pub queues: HashMap<String, VecDeque<Vec<u8>>>,
+}
+
+impl Broker {
+    pub fn new() -> Self {
+        Self {
+            queues: HashMap::new(),
+        }
+    }
+
+    pub fn create_queue(&mut self, name: &str) -> Result<(), BrokerError> {
+        match self.queues.entry(name.to_owned()) {
+            Entry::Occupied(_) => Err(BrokerError::QueueAlreadyExist),
+            Entry::Vacant(entry) => {
+                entry.insert(VecDeque::new());
+                Ok(())
+            }
+        }
+    }
+
+    pub fn push(&mut self, queue: &str, message: &[u8]) -> Result<(), BrokerError> {
+        let queue = self
+            .queues
+            .get_mut(queue)
+            .ok_or(BrokerError::QueueNotFound)?;
+
+        queue.push_back(message.to_vec());
+
+        Ok(())
+    }
+
+    pub fn pop(&mut self, queue: &str) -> Result<Option<Vec<u8>>, BrokerError> {
+        let queue = self
+            .queues
+            .get_mut(queue)
+            .ok_or(BrokerError::QueueNotFound)?;
+
+        Ok(queue.pop_front())
+    }
+
+    pub fn len(&self, queue: &str) -> Result<usize, BrokerError> {
+        let queue = self.queues.get(queue).ok_or(BrokerError::QueueNotFound)?;
+
+        Ok(queue.len())
+    }
+}
+
+impl Default for Broker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests;
