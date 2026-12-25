@@ -16,7 +16,7 @@ pub enum Command<'a> {
 }
 
 impl<'a> Command<'a> {
-    pub fn execute<'b>(&self, broker: &'b mut Broker) -> Response<'b> {
+    pub fn execute(&self, broker: &mut Broker) -> Response {
         match self {
             Self::Ping => Response::Pong,
             Self::Unknown => Response::UnknownCommand,
@@ -43,7 +43,7 @@ impl<'a> Command<'a> {
                 Err(err) => err.into(),
             },
             Self::Exit => Response::Exit,
-            Self::Queues => Response::Queues(broker.queues().collect()),
+            Self::Queues => Response::Queues(broker.queues().map(str::to_owned).collect()),
         }
     }
 }

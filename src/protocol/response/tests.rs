@@ -232,7 +232,7 @@ fn test_response_queues_empty() {
 fn test_response_queues_single() {
     let mut buffer = Vec::<u8>::new();
 
-    Response::Queues(vec!["orders"])
+    Response::Queues(vec!["orders".to_owned()])
         .write_to(&mut buffer)
         .unwrap();
 
@@ -243,7 +243,7 @@ fn test_response_queues_single() {
 fn test_response_queues_multiple() {
     let mut buffer = Vec::<u8>::new();
 
-    Response::Queues(vec!["orders", "payments"])
+    Response::Queues(vec!["orders".to_owned(), "payments".to_owned()])
         .write_to(&mut buffer)
         .unwrap();
 
