@@ -56,6 +56,14 @@ impl Broker {
     pub fn queues(&self) -> impl Iterator<Item = &str> + '_ {
         self.queues.keys().map(String::as_str)
     }
+
+    pub fn delete_queue(&mut self, queue: &str) -> Result<(), BrokerError> {
+        self.queues
+            .remove(queue)
+            .ok_or(BrokerError::QueueNotFound)?;
+
+        Ok(())
+    }
 }
 
 impl Default for Broker {

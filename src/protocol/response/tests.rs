@@ -218,3 +218,34 @@ fn test_response_length_max() {
     let expected = format!("{}\n", usize::MAX);
     assert_eq!(buffer, expected.as_bytes());
 }
+
+#[test]
+fn test_response_queues_empty() {
+    let mut buffer = Vec::<u8>::new();
+
+    Response::Queues(vec![]).write_to(&mut buffer).unwrap();
+
+    assert_eq!(buffer, b"EMPTY\n");
+}
+
+#[test]
+fn test_response_queues_single() {
+    let mut buffer = Vec::<u8>::new();
+
+    Response::Queues(vec!["orders"])
+        .write_to(&mut buffer)
+        .unwrap();
+
+    assert_eq!(buffer, b"orders\n");
+}
+
+#[test]
+fn test_response_queues_multiple() {
+    let mut buffer = Vec::<u8>::new();
+
+    Response::Queues(vec!["orders", "payments"])
+        .write_to(&mut buffer)
+        .unwrap();
+
+    assert_eq!(buffer, b"orders payments\n");
+}

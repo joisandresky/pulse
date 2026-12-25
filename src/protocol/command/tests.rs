@@ -117,3 +117,28 @@ fn test_parser_len() {
         Command::InvalidArguments
     );
 }
+
+#[test]
+fn test_parser_queues() {
+    assert_eq!(Command::from("QUEUES"), Command::Queues);
+    assert_eq!(Command::from("queues"), Command::Queues);
+    assert_eq!(Command::from("QuEuEs"), Command::Queues);
+    assert_eq!(Command::from("QUEUES\r\n"), Command::Queues);
+    assert_eq!(Command::from("QUEUES orders"), Command::InvalidArguments);
+}
+
+#[test]
+fn test_parser_delete() {
+    assert_eq!(Command::from("DELETE orders"), Command::Delete("orders"));
+    assert_eq!(Command::from("delete orders"), Command::Delete("orders"));
+    assert_eq!(Command::from("DeLeTe orders"), Command::Delete("orders"));
+    assert_eq!(
+        Command::from("DELETE orders\r\n"),
+        Command::Delete("orders")
+    );
+    assert_eq!(Command::from("DELETE"), Command::InvalidArguments);
+    assert_eq!(
+        Command::from("DELETE orders payments"),
+        Command::InvalidArguments
+    );
+}

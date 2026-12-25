@@ -8,6 +8,7 @@ pub enum Command<'a> {
     Push(&'a str, &'a [u8]),
     Pop(&'a str),
     Len(&'a str),
+    Delete(&'a str),
     Queues,
     InvalidArguments,
     Unknown,
@@ -35,6 +36,10 @@ impl<'a> Command<'a> {
             },
             Self::Len(queue) => match broker.len(queue) {
                 Ok(len) => Response::Length(len),
+                Err(err) => err.into(),
+            },
+            Self::Delete(queue) => match broker.delete_queue(queue) {
+                Ok(()) => Response::Ok,
                 Err(err) => err.into(),
             },
             Self::Exit => Response::Exit,
@@ -81,6 +86,10 @@ impl<'a> From<&'a str> for Command<'a> {
             },
             Some(cmd) if cmd.eq_ignore_ascii_case("LEN") => match (parts.next(), parts.next()) {
                 (Some(name), None) => Self::Len(name),
+                _ => Self::InvalidArguments,
+            },
+            Some(cmd) if cmd.eq_ignore_ascii_case("DELETE") => match (parts.next(), parts.next()) {
+                (Some(name), None) => Self::Delete(name),
                 _ => Self::InvalidArguments,
             },
             Some(cmd) if cmd.eq_ignore_ascii_case("QUEUES") => Self::Queues,

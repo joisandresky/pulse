@@ -275,3 +275,60 @@ fn test_queues_after_push_and_pop() {
 
     assert_eq!(queues, vec!["orders", "payments"])
 }
+
+#[test]
+fn test_delete_queue() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+
+    assert_eq!(broker.delete_queue("orders"), Ok(()));
+    assert!(!broker.queues.contains_key("orders"));
+    assert_eq!(broker.len("orders"), Err(BrokerError::QueueNotFound));
+}
+
+#[test]
+fn test_delete_queue_clears_message() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+
+    broker.push("orders", b"hello").unwrap();
+
+    let len = broker.len("orders").unwrap();
+    assert_eq!(len, 1);
+
+    assert_eq!(broker.delete_queue("orders"), Ok(()));
+
+    broker.create_queue("orders").unwrap();
+
+    assert_eq!(broker.pop("orders"), Ok(None));
+}
+
+#[test]
+fn test_delete_queue_not_found() {
+    let mut broker = Broker::new();
+
+    assert_eq!(
+        broker.delete_queue("orders"),
+        Err(BrokerError::QueueNotFound)
+    );
+}
+
+#[test]
+fn test_delete_queue_isolation() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+    broker.create_queue("payments").unwrap();
+
+    broker.push("orders", b"hello").unwrap();
+    broker.push("orders", b"world").unwrap();
+
+    broker.push("payments", b"payment-world").unwrap();
+
+    broker.delete_queue("orders").unwrap();
+
+    let queues: Vec<&str> = broker.queues().collect();
+
+    assert_eq!(queues, vec!["payments"]);
+    assert_eq!(broker.pop("payments"), Ok(Some(b"payment-world".to_vec())));
+    assert_eq!(broker.len("orders"), Err(BrokerError::QueueNotFound));
+}
