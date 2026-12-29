@@ -249,3 +249,21 @@ fn test_response_queues_multiple() {
 
     assert_eq!(buffer, b"orders payments\n");
 }
+
+#[test]
+fn test_response_frame_too_large() {
+    let mut buffer = Vec::<u8>::new();
+
+    Response::FrameTooLarge.write_to(&mut buffer).unwrap();
+
+    assert_eq!(buffer, b"ERR FRAME_TOO_LARGE\n");
+}
+
+#[test]
+fn test_response_message_too_large() {
+    let mut buffer = Vec::<u8>::new();
+
+    Response::MessageTooLarge.write_to(&mut buffer).unwrap();
+
+    assert_eq!(buffer, b"ERR MESSAGE_TOO_LARGE\n");
+}

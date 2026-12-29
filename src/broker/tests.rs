@@ -332,3 +332,55 @@ fn test_delete_queue_isolation() {
     assert_eq!(broker.pop("payments"), Ok(Some(b"payment-world".to_vec())));
     assert_eq!(broker.len("orders"), Err(BrokerError::QueueNotFound));
 }
+
+#[test]
+fn test_push_message_at_max_size() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+
+    let payload = vec![b'a'; MAX_MESSAGE_SIZE];
+
+    assert_eq!(broker.push("orders", &payload), Ok(()));
+    assert_eq!(broker.len("orders"), Ok(1));
+}
+
+#[test]
+fn test_push_message_too_large() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+
+    let payload = vec![b'a'; MAX_MESSAGE_SIZE + 1];
+
+    assert_eq!(
+        broker.push("orders", &payload),
+        Err(BrokerError::MessageTooLarge)
+    );
+    assert_eq!(broker.len("orders"), Ok(0));
+}
+
+#[test]
+fn test_push_message_too_large_preserves_existing_messages() {
+    let mut broker = Broker::new();
+    broker.create_queue("orders").unwrap();
+
+    broker.push("orders", b"hello").unwrap();
+    let payload = vec![b'a'; MAX_MESSAGE_SIZE + 1];
+
+    assert_eq!(
+        broker.push("orders", &payload),
+        Err(BrokerError::MessageTooLarge)
+    );
+    assert_eq!(broker.len("orders"), Ok(1));
+    assert_eq!(broker.pop("orders"), Ok(Some(b"hello".to_vec())));
+}
+
+#[test]
+fn test_push_message_too_large_not_found() {
+    let mut broker = Broker::new();
+
+    let payload = vec![b'a'; MAX_MESSAGE_SIZE + 1];
+    assert_eq!(
+        broker.push("orders", &payload),
+        Err(BrokerError::QueueNotFound)
+    );
+}

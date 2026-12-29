@@ -15,6 +15,8 @@ pub enum Response {
     Empty,
     Length(usize),
     Queues(Vec<String>),
+    FrameTooLarge,
+    MessageTooLarge,
 }
 
 impl Response {
@@ -26,6 +28,8 @@ impl Response {
             Self::InvalidArguments => writer.write_all(b"ERR INVALID_ARGUMENTS\n")?,
             Self::QueueAlreadyExist => writer.write_all(b"ERR QUEUE_ALREADY_EXIST\n")?,
             Self::QueueNotFound => writer.write_all(b"ERR QUEUE_NOT_FOUND\n")?,
+            Self::FrameTooLarge => writer.write_all(b"ERR FRAME_TOO_LARGE\n")?,
+            Self::MessageTooLarge => writer.write_all(b"ERR MESSAGE_TOO_LARGE\n")?,
             Self::Exit => writer.write_all(b"BYE\n")?,
             Self::Empty => writer.write_all(b"EMPTY\n")?,
             Self::Message(payload) => {
@@ -58,6 +62,7 @@ impl From<BrokerError> for Response {
         match value {
             BrokerError::QueueAlreadyExist => Self::QueueAlreadyExist,
             BrokerError::QueueNotFound => Self::QueueNotFound,
+            BrokerError::MessageTooLarge => Self::MessageTooLarge,
         }
     }
 }

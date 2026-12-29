@@ -1,9 +1,12 @@
 use std::collections::{HashMap, VecDeque, hash_map::Entry};
 
+const MAX_MESSAGE_SIZE: usize = 4 * 1024;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum BrokerError {
     QueueAlreadyExist,
     QueueNotFound,
+    MessageTooLarge,
 }
 
 pub struct Broker {
@@ -32,6 +35,10 @@ impl Broker {
             .queues
             .get_mut(queue)
             .ok_or(BrokerError::QueueNotFound)?;
+
+        if message.len() > MAX_MESSAGE_SIZE {
+            return Err(BrokerError::MessageTooLarge);
+        }
 
         queue.push_back(message.to_vec());
 

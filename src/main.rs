@@ -12,6 +12,8 @@ use crate::{
 mod broker;
 mod protocol;
 
+const MAX_FRAME_SIZE: usize = 8 * 1024;
+
 fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:6379")?;
 
@@ -47,6 +49,11 @@ fn handle_connection(mut stream: TcpStream, broker: Arc<Mutex<Broker>>) -> std::
         pending.extend_from_slice(&buffer[..byte_reads]);
 
         while let Some(pos) = pending.iter().position(|&byte| byte == b'\n') {
+            if pos + 1 > MAX_FRAME_SIZE {
+                Response::FrameTooLarge.write_to(&mut stream)?;
+                break 'connection;
+            }
+
             let response = {
                 let mut guard = broker.lock().expect("broker mutex poisoned");
                 handle_command(&mut guard, &pending[..=pos])
@@ -57,6 +64,11 @@ fn handle_connection(mut stream: TcpStream, broker: Arc<Mutex<Broker>>) -> std::
             }
 
             pending.drain(..=pos);
+        }
+
+        if pending.len() > MAX_FRAME_SIZE {
+            Response::FrameTooLarge.write_to(&mut stream)?;
+            break 'connection;
         }
     }
 
